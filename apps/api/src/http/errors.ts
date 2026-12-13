@@ -18,7 +18,7 @@ export class HttpError extends Error {
 
 export const badRequest = (message: string, issues?: unknown) => new HttpError(400, message, issues);
 export const notFound = (message: string) => new HttpError(404, message);
-export const unprocessable = (message: string) => new HttpError(422, message);
+export const unprocessable = (message: string, issues?: unknown) => new HttpError(422, message, issues);
 
 /** `{ message, error, statusCode }` — the body of plain errors (404, 422, 413, 500, …). */
 export function errorBody(status: number, message: string) {

@@ -28,3 +28,13 @@ model Widget {
   @@index([createdAt])
   @@map("widgets")
 }
+
+/// The dashboard layout: a single row (id = 1) holding a matrix of widget ids, validated with
+/// `layoutRowsSchema` from @youscan/shared. Written only by LayoutRepository.
+model DashboardLayout {
+  id        Int      @id @default(1)
+  rows      Json
+  updatedAt DateTime @updatedAt
+
+  @@map("dashboard_layout")
+}

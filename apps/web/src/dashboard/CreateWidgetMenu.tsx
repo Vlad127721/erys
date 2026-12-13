@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { Button, InlineError } from '../components/ui';
 import { WIDGET_LABELS } from '../widgets/labels';
 import { useCreateWidget } from '../widgets/queries';
+import { revealWidget } from './reveal';
 
 /**
  * Uses the native popover API (closing on an outside click comes for free), positioned under
@@ -14,7 +15,7 @@ export function CreateWidgetMenu() {
 
   const choose = (type: WidgetType) => {
     popover.current?.hidePopover();
-    create.mutate(type);
+    create.mutate(type, { onSuccess: (widget) => revealWidget(widget.id) });
   };
 
   return (

@@ -1,4 +1,4 @@
-import { createWidgetSchema, updateTextSchema } from '@youscan/shared';
+import { createWidgetSchema, updateLayoutSchema, updateTextSchema } from '@youscan/shared';
 import { Router } from 'express';
 import type { WidgetsService } from '../widgets/widgets.service.js';
 import { parseWith, uuidParam } from './validate.js';
@@ -6,9 +6,18 @@ import { parseWith, uuidParam } from './validate.js';
 export function widgetsRouter(widgets: WidgetsService): Router {
   const router = Router();
 
-  /** Metadata only; each widget fetches its own data so it can load and fail on its own. */
+  /**
+   * The layout and widget metadata only; each widget fetches its own data so it can load and
+   * fail on its own.
+   */
   router.get('/widgets', async (_req, res) => {
-    res.json(await widgets.list());
+    res.json(await widgets.dashboard());
+  });
+
+  /** Replaces the whole layout (the last save wins); 422 if it does not place every widget once. */
+  router.put('/layout', async (req, res) => {
+    const { rows } = parseWith(updateLayoutSchema, req.body ?? {});
+    res.json(await widgets.updateLayout(rows));
   });
 
   router.get('/widgets/:id/data', async (req, res) => {

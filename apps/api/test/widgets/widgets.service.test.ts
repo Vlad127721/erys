@@ -1,6 +1,7 @@
 import type { WidgetMeta } from '@youscan/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '../../src/http/errors.js';
+import { LayoutRepository } from '../../src/layout/layout.repository.js';
 import { RandomDataService } from '../../src/widgets/random-data.service.js';
 import { CorruptedWidgetDataError, WidgetsRepository } from '../../src/widgets/widgets.repository.js';
 import { WidgetsService } from '../../src/widgets/widgets.service.js';
@@ -10,11 +11,16 @@ const META: WidgetMeta = { id: ID, type: 'TEXT', title: 'Note', updatedAt: '2026
 
 const logger = { error: vi.fn() };
 
-/** A repository whose methods are replaced by the given stubs; nothing touches a database. */
-function serviceWith(stubs: Partial<Pick<WidgetsRepository, 'findPayload' | 'findMeta' | 'updatePayload'>>) {
+/** Repositories whose methods are replaced by the given stubs; nothing touches a database. */
+function serviceWith(
+  stubs: Partial<Pick<WidgetsRepository, 'findPayload' | 'findMeta' | 'updatePayload'>>,
+  layoutStubs: Partial<Pick<LayoutRepository, 'replace'>> = {},
+) {
   const repository: WidgetsRepository = Object.create(WidgetsRepository.prototype);
   Object.assign(repository, stubs);
-  return new WidgetsService(repository, new RandomDataService(), logger);
+  const layout: LayoutRepository = Object.create(LayoutRepository.prototype);
+  Object.assign(layout, layoutStubs);
+  return new WidgetsService(repository, new RandomDataService(), layout, logger);
 }
 
 const withStatus = (status: number) => expect.objectContaining({ name: 'HttpError', status });
@@ -72,6 +78,22 @@ describe('WidgetsService', () => {
     it('answers 404 when the widget does not exist', async () => {
       const service = serviceWith({ updatePayload: async () => null, findMeta: async () => null });
       await expect(service.updateText(ID, 'hello')).rejects.toEqual(withStatus(404));
+    });
+  });
+
+  describe('updateLayout', () => {
+    const rows = [[ID, null, null]];
+
+    it('returns the saved layout', async () => {
+      const service = serviceWith({}, { replace: async () => ({ status: 'saved', layout: { rows } }) });
+      await expect(service.updateLayout(rows)).resolves.toEqual({ rows });
+    });
+
+    it('answers 422 with the missing and unknown ids', async () => {
+      const service = serviceWith({}, { replace: async () => ({ status: 'mismatch', missing: ['m'], unknown: ['u'] }) });
+      await expect(service.updateLayout(rows)).rejects.toEqual(
+        expect.objectContaining({ status: 422, issues: { missing: ['m'], unknown: ['u'] } }),
+      );
     });
   });
 });

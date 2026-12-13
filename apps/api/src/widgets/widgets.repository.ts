@@ -1,5 +1,13 @@
-import { assertNever, widgetPayloadSchema, type WidgetMeta, type WidgetPayload } from '@youscan/shared';
+import {
+  assertNever,
+  placeInFirstEmpty,
+  removeFromRows,
+  widgetPayloadSchema,
+  type WidgetMeta,
+  type WidgetPayload,
+} from '@youscan/shared';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import type { LayoutRepository } from '../layout/layout.repository.js';
 
 /** Stored JSON does not match the schema for the widget's type. */
 export class CorruptedWidgetDataError extends Error {
@@ -36,10 +44,14 @@ const toMeta = (row: MetaRow): WidgetMeta => ({ ...row, updatedAt: row.updatedAt
 
 /**
  * The only place that touches the `widgets` table. `data` is JSON in the database, so it is
- * validated against the shared schema on the way in and on the way out.
+ * validated against the shared schema on the way in and on the way out. Adding or deleting a
+ * widget updates the dashboard layout in the same transaction.
  */
 export class WidgetsRepository {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly layout: LayoutRepository,
+  ) {}
 
   async list(): Promise<WidgetMeta[]> {
     const rows = await this.prisma.widget.findMany({
@@ -65,16 +77,17 @@ export class WidgetsRepository {
   }
 
   /**
-   * Adds one widget (it appears last on the dashboard) and returns its metadata. Widgets created
-   * this way never have an import source; imports go through `saveMany`.
+   * Adds one widget in the first empty cell of the layout and returns its metadata. Widgets
+   * created this way never have an import source; imports go through `saveMany`.
    */
   async create({ title, payload }: Omit<NewWidget, 'sourceKey'>): Promise<WidgetMeta> {
     const { type, data } = widgetPayloadSchema.parse(payload);
-    const row = await this.prisma.widget.create({
-      data: { type, title, data: data },
-      select: metaSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const layout = await this.layout.current(tx);
+      const row = await tx.widget.create({ data: { type, title, data: data }, select: metaSelect });
+      await this.layout.save(tx, placeInFirstEmpty(layout.rows, row.id));
+      return toMeta(row);
     });
-    return toMeta(row);
   }
 
   /** Updates only if the widget exists and has the payload's type; returns null otherwise. */
@@ -87,15 +100,20 @@ export class WidgetsRepository {
     return count === 0 ? null : this.findMeta(id);
   }
 
+  /** Deletes the widget and empties its cells; rows left without widgets are removed. */
   async delete(id: string): Promise<boolean> {
-    const { count } = await this.prisma.widget.deleteMany({ where: { id } });
-    return count > 0;
+    return this.prisma.$transaction(async (tx) => {
+      const layout = await this.layout.current(tx);
+      const { count } = await tx.widget.deleteMany({ where: { id } });
+      if (count > 0) await this.layout.save(tx, removeFromRows(layout.rows, id));
+      return count > 0;
+    });
   }
 
   /**
-   * Inserts widgets (they appear last on the dashboard) in one transaction: either all of them
-   * are saved or none. Keyed widgets that already exist are skipped, or replaced in place,
-   * keeping their creation time and so their place.
+   * Inserts widgets in one transaction: either all of them are saved or none. New widgets go
+   * into the first empty cells of the layout, in the given order. Keyed widgets that already
+   * exist are skipped, or replaced in place, keeping their place in the layout.
    */
   async saveMany(widgets: readonly NewWidget[], onExisting: OnExistingSource): Promise<SavedWidget[]> {
     const rows = widgets.map(({ title, payload, sourceKey }) => {
@@ -104,6 +122,7 @@ export class WidgetsRepository {
     });
 
     return this.prisma.$transaction(async (tx) => {
+      let { rows: layoutRows } = await this.layout.current(tx);
       const keys = rows.flatMap((r) => (r.sourceKey ? [r.sourceKey] : []));
       const existing = new Map(
         (await tx.widget.findMany({ where: { sourceKey: { in: keys } }, select: { id: true, sourceKey: true } })).map(
@@ -119,6 +138,7 @@ export class WidgetsRepository {
           // rolls the whole transaction back rather than creating a duplicate.
           const created = await tx.widget.create({ data: row, select: { id: true } });
           saved.push({ id: created.id, title: row.title, status: 'created' });
+          layoutRows = placeInFirstEmpty(layoutRows, created.id);
           continue;
         }
         switch (onExisting) {
@@ -136,6 +156,7 @@ export class WidgetsRepository {
             assertNever(onExisting);
         }
       }
+      if (saved.some((w) => w.status === 'created')) await this.layout.save(tx, layoutRows);
       return saved;
     });
   }

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { ImportTarget } from '@youscan/shared';
+import { toPlacements, type ImportTarget } from '@youscan/shared';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { IngestionService } from '../../src/ingestion/ingestion.service.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -39,6 +39,9 @@ describeWithDb('IngestionService (Postgres)', () => {
       ['PIE', 'Share of results by campaign'],
       ['STACKED_BAR', 'Sentiment by brand'],
     ]);
+    // The layout places them in manifest order, filling the first row.
+    const { rows } = await test.layout.read();
+    expect(rows).toEqual([result.widgets.map((w) => w.id)]);
   });
 
   it('does not duplicate widgets or overwrite edits when the seed runs again', async () => {
@@ -68,12 +71,20 @@ describeWithDb('IngestionService (Postgres)', () => {
     expect(restored.data).toMatchObject({ slices: expect.arrayContaining([{ name: 'A', value: 1895 }]) });
   });
 
-  it('appends imported widgets after existing ones', async () => {
+  it('places imported widgets in the first empty cell after existing ones', async () => {
     await ingestion.seed(MANIFEST);
     const { widgets } = await ingestion.importFile(await csv(), [validTarget]);
     const created = await prisma.widget.findUniqueOrThrow({ where: { id: widgets[0]!.id } });
     expect((await test.repository.list()).at(-1)?.id).toBe(created.id);
+    expect(toPlacements((await test.layout.read()).rows).at(-1)).toEqual({ id: created.id, row: 1, col: 0, span: 1 });
     expect(created.sourceKey).toBeNull();
+  });
+
+  it('keeps the place of seeded widgets when the seed replaces them', async () => {
+    await ingestion.seed(MANIFEST);
+    const before = await test.layout.read();
+    await ingestion.seed(MANIFEST, 'replace');
+    expect((await test.layout.read()).rows).toEqual(before.rows);
   });
 
   it('saves nothing when any target of the import is invalid', async () => {

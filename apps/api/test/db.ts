@@ -27,4 +27,6 @@ export function createTestApp(): TestApp {
 
 export async function resetDb(prisma: PrismaClient): Promise<void> {
   await prisma.widget.deleteMany();
+  // LayoutRepository recreates the row on the next write.
+  await prisma.dashboardLayout.deleteMany();
 }

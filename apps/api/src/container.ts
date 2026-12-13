@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import type { AppConfig } from './config.js';
 import { PrismaClient } from './generated/prisma/client.js';
 import type { Logger } from './http/error-handler.js';
+import { LayoutRepository } from './layout/layout.repository.js';
 import { IngestionService } from './ingestion/ingestion.service.js';
 import { ParserRegistry } from './ingestion/parsers/parser-registry.js';
 import { RandomDataService } from './widgets/random-data.service.js';
@@ -11,6 +12,7 @@ import { WidgetsService } from './widgets/widgets.service.js';
 export interface Container {
   prisma: PrismaClient;
   repository: WidgetsRepository;
+  layout: LayoutRepository;
   widgets: WidgetsService;
   ingestion: IngestionService;
   logger: Logger;
@@ -24,11 +26,13 @@ export function createContainer(config: Pick<AppConfig, 'DATABASE_URL'>, logger:
   // A small pool per process: on Vercel every function instance opens its own connections, and
   // DATABASE_URL points at Neon's pooler there.
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.DATABASE_URL, max: 3 }) });
-  const repository = new WidgetsRepository(prisma);
+  const layout = new LayoutRepository(prisma, logger);
+  const repository = new WidgetsRepository(prisma, layout);
   return {
     prisma,
     repository,
-    widgets: new WidgetsService(repository, new RandomDataService(), logger),
+    layout,
+    widgets: new WidgetsService(repository, new RandomDataService(), layout, logger),
     ingestion: new IngestionService(repository, new ParserRegistry()),
     logger,
   };

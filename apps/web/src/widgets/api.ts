@@ -1,16 +1,23 @@
 import {
+  dashboardSchema,
+  layoutSchema,
   widgetDataResponseSchema,
   widgetMetaSchema,
   type CreateWidgetRequest,
+  type Dashboard,
+  type Layout,
+  type UpdateLayoutRequest,
   type WidgetDataResponse,
   type WidgetMeta,
 } from '@youscan/shared';
 import { request, send } from '../api/client';
 
-const widgetListSchema = widgetMetaSchema.array();
-
 export const widgetsApi = {
-  list: (): Promise<WidgetMeta[]> => request('/widgets', widgetListSchema),
+  /** The layout and widget metadata; chart data is fetched per widget. */
+  list: (): Promise<Dashboard> => request('/widgets', dashboardSchema),
+
+  saveLayout: (body: UpdateLayoutRequest): Promise<Layout> =>
+    request('/layout', layoutSchema, { method: 'PUT', body: JSON.stringify(body) }),
 
   getData: (id: string, signal?: AbortSignal): Promise<WidgetDataResponse> =>
     request(`/widgets/${id}/data`, widgetDataResponseSchema, { signal }),

@@ -75,13 +75,27 @@ would bring back initial widgets that a user had deleted.
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `GET` | `/api/widgets` | Metadata only (`id`, `type`, `title`, `updatedAt`), in creation order |
+| `GET` | `/api/widgets` | `{ layout, widgets }`: the layout and metadata only (`id`, `type`, `title`, `updatedAt`), widgets in creation order |
+| `PUT` | `/api/layout` | `{ rows }` replaces the layout (the last save wins); 422 unless it places every existing widget exactly once |
 | `GET` | `/api/widgets/:id/data` | `{ id, type, data }`; data validated against the type's schema on read |
 | `POST` | `/api/widgets` | `{ type, title? }`. Chart widgets get random data, generated once and stored |
 | `PUT` | `/api/widgets/:id/text` | `{ text }`; 422 for non-text widgets |
 | `DELETE` | `/api/widgets/:id` | 204 |
 | `POST` | `/api/import` | See above; 415 for unsupported file types, 413 over `MAX_UPLOAD_SIZE_BYTES` (default 5 MiB) |
 | `GET` | `/api/health` | Checks the database |
+
+The layout is a matrix of rows of three cells: a widget id, or `null` for an empty cell. A widget
+spans columns by repeating its id in adjacent cells of one row:
+
+```json
+[["id1", "id2", "id3"],
+ ["id4", null,  null ],
+ ["id5", "id5", "id5"]]
+```
+
+New and imported widgets go into the first empty cell; deleting a widget empties its cells.
+On wide screens, widgets can be dragged by their handle and resized with the width picker; narrower
+screens stack them in reading order.
 
 Request bodies are validated with the shared zod schemas (400 with `issues`). Ids must be
 UUIDs (400). Missing widgets return 404. Stored data that fails validation returns 500 for

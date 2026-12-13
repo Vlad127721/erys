@@ -1,12 +1,17 @@
-import type {
-  CreateWidgetRequest,
-  WidgetDataResponse,
-  WidgetMeta,
-  WidgetPayload,
-  WidgetType,
+import {
+  assertNever,
+  type CreateWidgetRequest,
+  type Dashboard,
+  type Layout,
+  type LayoutRows,
+  type WidgetDataResponse,
+  type WidgetMeta,
+  type WidgetPayload,
+  type WidgetType,
 } from '@youscan/shared';
 import { HttpError, notFound, unprocessable } from '../http/errors.js';
 import type { Logger } from '../http/error-handler.js';
+import type { LayoutRepository } from '../layout/layout.repository.js';
 import type { RandomDataService } from './random-data.service.js';
 import { CorruptedWidgetDataError, type WidgetsRepository } from './widgets.repository.js';
 
@@ -22,11 +27,29 @@ export class WidgetsService {
   constructor(
     private readonly widgets: WidgetsRepository,
     private readonly randomData: RandomDataService,
+    private readonly layout: LayoutRepository,
     private readonly logger: Logger = console,
   ) {}
 
-  list(): Promise<WidgetMeta[]> {
-    return this.widgets.list();
+  /** The layout and every widget's metadata. Reconciliation keeps them in agreement. */
+  async dashboard(): Promise<Dashboard> {
+    const [widgets, layout] = await Promise.all([this.widgets.list(), this.layout.read()]);
+    return { widgets, layout };
+  }
+
+  async updateLayout(rows: LayoutRows): Promise<Layout> {
+    const result = await this.layout.replace(rows);
+    switch (result.status) {
+      case 'saved':
+        return result.layout;
+      case 'mismatch':
+        throw unprocessable('The layout must place every existing widget exactly once', {
+          missing: result.missing,
+          unknown: result.unknown,
+        });
+      default:
+        return assertNever(result);
+    }
   }
 
   async getData(id: string): Promise<WidgetDataResponse> {

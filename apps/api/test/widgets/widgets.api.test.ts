@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { widgetDataResponseSchema, widgetMetaSchema, WIDGET_TYPES } from '@youscan/shared';
+import { dashboardSchema, widgetDataResponseSchema, widgetMetaSchema, WIDGET_TYPES } from '@youscan/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -30,13 +30,15 @@ describeWithDb('Widgets API', () => {
     expect(second).toEqual(first);
   });
 
-  it('lists metadata only, in creation order', async () => {
-    await create('LINE');
-    await create('TEXT');
+  it('lists metadata only, in creation order, with the layout', async () => {
+    const line = await create('LINE');
+    const text = await create('TEXT');
 
     const { body } = await api().get('/api/widgets').expect(200);
-    expect(body.map((w: { type: string }) => w.type)).toEqual(['LINE', 'TEXT']);
-    expect(body[0]).not.toHaveProperty('data');
+    const dashboard = dashboardSchema.parse(body);
+    expect(dashboard.widgets.map((w) => w.type)).toEqual(['LINE', 'TEXT']);
+    expect(body.widgets[0]).not.toHaveProperty('data');
+    expect(dashboard.layout.rows).toEqual([[line.id, text.id, null]]);
   });
 
   it('saves text edits', async () => {
